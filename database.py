@@ -1,37 +1,65 @@
-import sqlite3
+import os
+import psycopg2
 from datetime import datetime
-from pathlib import Path
+from dotenv import load_dotenv
 
-DB_PATH = Path(__file__).parent / "conversations.db"
+load_dotenv()
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+
+def get_connection():
+    if not DATABASE_URL:
+        raise ValueError("DATABASE_URL is missing")
+
+    return psycopg2.connect(
+        DATABASE_URL,
+        connect_timeout=10
+    )
 
 
 def init_db():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS conversations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                question TEXT NOT NULL,
-                answer TEXT NOT NULL,
-                created_at TEXT
-            )
-        """)
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS conversations (
+                    id SERIAL PRIMARY KEY,
+                    question TEXT NOT NULL,
+                    answer TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def save_conversation(question, answer):
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            INSERT INTO conversations
-            (question, answer, created_at)
-            VALUES (?, ?, ?)
-        """, (question, answer, datetime.now().isoformat()))
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO conversations
+                (question, answer, created_at)
+                VALUES (%s, %s, %s)
+            """, (question, answer, datetime.now()))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def get_conversations():
-    with sqlite3.connect(DB_PATH) as conn:
-        return conn.execute("""
-            SELECT * FROM conversations
-            ORDER BY id DESC
-        """).fetchall()
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT * FROM conversations
+                ORDER BY id DESC
+            """)
+            return cursor.fetchall()
+    finally:
+        conn.close()
 
 
 init_db()
